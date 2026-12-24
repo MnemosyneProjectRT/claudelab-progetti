@@ -58,6 +58,7 @@ nav .btn{width:100%;margin-bottom:8px}
 nav h2{display:flex;justify-content:space-between;font-size:14px;font-weight:700;margin:20px 0 6px;padding:5px 10px;border-radius:6px;background:#d5dbe4;color:#333d4b}
 nav h2.in_progress{background:#c9dcee;color:var(--blu-scuro)}
 nav h2.completed{background:#cfe6d7;color:#14502d}
+nav h2.on_hold{background:#f7e2bd;color:#6e3c00} nav h2.abandoned{background:#efcfcf;color:#7a1a1a}
 nav h2 span{font-weight:600}
 .prog{display:flex;gap:10px;align-items:baseline;width:calc(100% - 12px);margin-left:12px;text-align:left;border:0;background:none;border-radius:6px;padding:7px 10px}
 .prog span:first-child{flex:1;min-width:0;overflow-wrap:anywhere}
@@ -74,7 +75,7 @@ main{min-width:0;min-height:0;display:flex;flex-direction:column}
 #collegamenti a{color:var(--blu);font-weight:600;font-size:14px}
 #testata{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin-bottom:10px;font-size:14px;color:var(--grigio)}
 #stato{font:inherit;font-weight:600;border:1px solid transparent;border-radius:6px;padding:4px 8px;margin-left:4px;cursor:pointer;background:#d5dbe4;color:#333d4b}
-#stato.in_progress{background:#c9dcee;color:var(--blu-scuro)} #stato.completed{background:#cfe6d7;color:#14502d}
+#stato.in_progress{background:#c9dcee;color:var(--blu-scuro)} #stato.completed{background:#cfe6d7;color:#14502d} #stato.on_hold{background:#f7e2bd;color:#6e3c00} #stato.abandoned{background:#efcfcf;color:#7a1a1a}
 #stato option{background:#fff;color:var(--testo)}
 .barra{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:20px 0 12px;padding-top:14px;border-top:1px solid var(--linea)}
 .barra .conta{font-weight:600;margin-right:auto}
@@ -174,7 +175,7 @@ dialog p{margin-top:8px;overflow-wrap:anywhere}
     <div id="scorri"><div class="colonna">
       <p id="vuoto" class="vuoto">Scegli un progetto dal menu a sinistra.</p>
       <div id="dettaglio" hidden>
-        <div id="testata"><label>Stato <select id="stato"><option value="not_started">Non iniziato</option><option value="in_progress">In corso</option><option value="completed">Completato</option></select></label><button class="link" id="modificaProgetto">Modifica nome e descrizione</button></div>
+        <div id="testata"><label>Stato <select id="stato"><option value="in_progress">In corso</option><option value="on_hold">In attesa</option><option value="not_started">Non iniziato</option><option value="completed">Completato</option><option value="abandoned">Abbandonato</option></select></label><button class="link" id="modificaProgetto">Modifica nome e descrizione</button></div>
         <h1 id="titolo"></h1>
         <p id="descrizione"></p>
         <div id="collegamenti"></div>
@@ -234,8 +235,8 @@ const memoria = {
   leggi(k){ try { return localStorage.getItem("claudelab_" + k) } catch { return null } },
   scrivi(k, v){ try { localStorage.setItem("claudelab_" + k, v) } catch {} }
 };
-const STATI = { in_progress: "In corso", not_started: "Non iniziato", completed: "Completato" };
-const GRUPPI = [["in_progress", "In corso"], ["not_started", "Non iniziati"], ["completed", "Completati"]];
+const STATI = { in_progress: "In corso", on_hold: "In attesa", not_started: "Non iniziato", completed: "Completato", abandoned: "Abbandonato" };
+const GRUPPI = [["in_progress", "In corso"], ["on_hold", "In attesa"], ["not_started", "Non iniziati"], ["completed", "Completati"], ["abandoned", "Abbandonati"]];
 
 let sb, progetti = [], conteggi = new Map(), scelto = null, voci = [], foto = new Map();
 let inModifica = null, aperte = new Set(), giro = 0, dentro = false;

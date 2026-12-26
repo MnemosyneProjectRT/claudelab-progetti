@@ -64,6 +64,15 @@ nav h2 span{font-weight:600}
 .prog span:first-child{flex:1;min-width:0;overflow-wrap:anywhere}
 .prog span:last-child{font-size:13px;color:var(--grigio);font-variant-numeric:tabular-nums}
 .prog:hover{background:#e4e9ef}
+.prog small{display:block;font-size:12px;font-weight:600;color:var(--blu)}
+#strumenti{position:sticky;top:-16px;z-index:1;margin:0 -12px;padding:10px 12px 8px;background:var(--fondo)}
+#cercaRiga{position:relative}
+#cerca{padding-right:36px}
+#svuota{position:absolute;right:3px;top:3px;bottom:3px;width:32px;border:0;border-radius:4px;background:none;color:var(--grigio);font-size:18px;line-height:1}
+#svuota:hover{background:var(--fondo);color:var(--testo)}
+#ordina{display:flex;align-items:center;gap:8px;margin-top:8px;font-size:14px;color:var(--grigio)}
+#ordine{flex:1;min-width:0;font:inherit;color:var(--testo);border:1px solid #b9c2cf;border-radius:6px;padding:5px 8px;background:var(--bianco);cursor:pointer}
+#esito{margin-top:12px}
 .prog[aria-current=true]{background:var(--blu-tenue);color:var(--blu-scuro);font-weight:600;box-shadow:inset 0 0 0 1px #b8cde1}
 main{min-width:0;min-height:0;display:flex;flex-direction:column}
 #scorri{flex:1;overflow:auto;padding:24px 32px}
@@ -122,6 +131,7 @@ dialog p{margin-top:8px;overflow-wrap:anywhere}
 @media(max-width:760px){
   #app{grid-template:auto auto 1fr/minmax(0,1fr)}
   #app.chiuso{grid-template:auto 1fr/minmax(0,1fr)}
+  #strumenti{position:static}
   nav{max-height:32vh;border-right:0;border-bottom:1px solid var(--linea)}
   #scorri{padding:16px} #nuovo{padding:10px 16px}
 }
@@ -170,7 +180,7 @@ dialog p{margin-top:8px;overflow-wrap:anywhere}
 
 <div id="app" hidden>
   <header><button id="menu" aria-controls="laterale" title="Apri o chiudi il menu"><svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M2 4.5h14M2 9h14M2 13.5h14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span>Menu</span></button><strong>ClaudeLab – Progetti</strong><button id="aggiorna">Aggiorna</button><button id="esci">Esci</button></header>
-  <nav id="laterale" aria-label="Progetti"><button id="apriNuovo" class="btn pieno">Nuovo progetto</button><div id="elenco"></div></nav>
+  <nav id="laterale" aria-label="Progetti"><button id="apriNuovo" class="btn pieno">Nuovo progetto</button><div id="strumenti"><div id="cercaRiga"><input id="cerca" type="text" aria-label="Cerca un progetto" placeholder="Cerca in progetti e prompt" autocomplete="off" spellcheck="false"><button id="svuota" aria-label="Cancella la ricerca" title="Cancella la ricerca" hidden>×</button></div><label id="ordina">Ordina <select id="ordine"><option value="modifica">Ultima modifica</option><option value="nome">Nome A → Z</option></select></label></div><p id="esito" class="nota" role="status" hidden></p><div id="elenco"></div></nav>
   <main>
     <div id="scorri"><div class="colonna">
       <p id="vuoto" class="vuoto">Scegli un progetto dal menu a sinistra.</p>
@@ -299,6 +309,7 @@ function avvia(){
     if (sessione && !dentro){ dentro = true; mostra("app"); ricarica(); }
     else if (!sessione){
       dentro = false; giro++; progetti = []; voci = []; scelto = null; inModifica = null; bozze.clear();
+      testi = null; leggendo = false; giroTesti++; $("cerca").value = "";
       $("testoNuovo").value = ""; $("voci").replaceChildren(); $("elenco").replaceChildren(); $("stampa").replaceChildren();
       document.title = "ClaudeLab – Progetti"; mostra("login");
     }
@@ -335,12 +346,13 @@ async function ricarica(){
       tutte(() => sb.from("progetto_voci").select("id,progetto_id,eseguita").order("id"))
     ]);
     if (mio !== giro) return;
-    progetti = p.sort((a, b) => a.nome.localeCompare(b.nome, "it", { sensitivity: "base" }));
+    progetti = p; ordinaProgetti();
     conteggi = new Map();
     for (const x of v) if (!x.eseguita) conteggi.set(x.progetto_id, (conteggi.get(x.progetto_id) || 0) + 1);
     const ultimo = scelto ?? Number(memoria.leggi("progetto"));
     scelto = progetti.some(x => x.id === ultimo) ? ultimo : null;
     disegnaElenco();
+    if (testi || parole().length) caricaTesti();   // i prompt possono essere cambiati dal telefono
     await caricaVoci();
   } catch (e) { if (mio === giro) avvisa("Dati non caricati: " + spiega(e), true) }
 }
@@ -374,23 +386,92 @@ async function scegli(id){
   try { await caricaVoci() } catch (e) { avvisa("Prompt non caricati: " + spiega(e), true) }
 }
 
+/* ---------- RICERCA E ORDINE ----------
+   Come nell'app: senza maiuscole né accenti; tutte le parole devono stare in nome e descrizione,
+   oppure con l'aiuto di uno stesso prompt. I testi dei prompt si leggono solo quando si cerca. */
+const perRicerca = t => (t || "").normalize("NFD").replace(/\p{Mn}+/gu, "").toLowerCase().replace(/’/g, "'");
+const parole = () => perRicerca($("cerca").value).split(/\s+/).filter(Boolean);
+let testi = null, giroTesti = 0, leggendo = false, testiInErrore = false;   // testi: id del prompt → { progetto, testo }
+const ricordaTesto = v => testi?.set(v.id, { progetto: v.progetto_id, testo: perRicerca(v.testo) });
+async function caricaTesti(){
+  const mio = ++giroTesti;
+  leggendo = true; testiInErrore = false;
+  try {
+    const righe = await tutte(() => sb.from("progetto_voci").select("id,progetto_id,testo").order("id"));
+    if (mio !== giroTesti) return;
+    testi = new Map(); righe.forEach(ricordaTesto);
+  } catch { if (mio !== giroTesti) return; testiInErrore = !testi }   // altrimenti si cerca nei testi letti prima
+  leggendo = false;
+  if (parole().length) disegnaElenco();
+}
+/* Progetti trovati: id → numero di prompt che servono (0 = bastano nome e descrizione) */
+function cercaProgetti(cercate){
+  const perProgetto = new Map(), trovati = new Map();
+  for (const { progetto, testo } of testi?.values() || []){
+    if (!perProgetto.has(progetto)) perProgetto.set(progetto, []);
+    perProgetto.get(progetto).push(testo);
+  }
+  for (const p of progetti){
+    const testata = perRicerca(p.nome + "\n" + (p.descrizione || ""));
+    const mancanti = cercate.filter(x => !testata.includes(x));
+    const n = mancanti.length ? (perProgetto.get(p.id) || []).filter(t => mancanti.every(x => t.includes(x))).length : 0;
+    if (!mancanti.length || n) trovati.set(p.id, n);
+  }
+  return trovati;
+}
+function ordinaProgetti(){
+  const nome = (a, b) => a.nome.trim().localeCompare(b.nome.trim(), "it", { sensitivity: "base" }) || a.id - b.id;
+  const data = (a, b) => Date.parse(b.aggiornato_il) - Date.parse(a.aggiornato_il) || b.id - a.id;
+  progetti.sort($("ordine").value === "nome" ? nome : data);
+}
+/* Progetto appena modificato qui: su Supabase la data la aggiorna un trigger, qui si segue */
+function toccato(id){
+  const p = progetti.find(x => x.id === id);
+  if (p) p.aggiornato_il = new Date().toISOString();
+  ordinaProgetti(); disegnaElenco();
+}
+/* Porta il progetto scelto in vista nel menu, senza muovere il resto della pagina */
+function mostraScelto(){
+  const nav = $("laterale"), b = $("elenco").querySelector("[aria-current=true]");
+  if (!b || nav.hidden) return;
+  const n = nav.getBoundingClientRect(), r = b.getBoundingClientRect();
+  nav.scrollTop += r.top - n.top - (n.height - r.height) / 2;
+}
+function cercaCambiata(){
+  const attiva = parole().length > 0;
+  $("svuota").hidden = !$("cerca").value;
+  if (attiva && !testi && !leggendo) caricaTesti();
+  disegnaElenco();
+  if (attiva) $("laterale").scrollTop = 0; else mostraScelto();   // ricompaiono tutti: si resta sul progetto scelto
+}
+function svuotaRicerca(){ $("cerca").value = ""; cercaCambiata() }
+$("cerca").oninput = cercaCambiata;
+$("cerca").onkeydown = e => { if (e.key === "Escape" && $("cerca").value){ e.preventDefault(); svuotaRicerca() } };
+$("svuota").onclick = () => { svuotaRicerca(); $("cerca").focus({ preventScroll: true }) };
+$("ordine").value = memoria.leggi("ordine") === "nome" ? "nome" : "modifica";
+$("ordine").onchange = () => { memoria.scrivi("ordine", $("ordine").value); ordinaProgetti(); disegnaElenco(); mostraScelto() };
+
 /* ---------- DISEGNO ---------- */
 function disegnaElenco(){
+  const cercate = parole(), trovati = cercate.length ? cercaProgetti(cercate) : null;
+  const esito = !trovati ? "" : testiInErrore ? "Prompt non letti: cerco solo in nome e descrizione."
+    : !testi ? "Cerco anche nei prompt…" : trovati.size ? "" : "Nessun progetto trovato.";
+  $("esito").textContent = esito; $("esito").hidden = !esito;
   const c = $("elenco"); c.replaceChildren();
   for (const [stato, nome] of GRUPPI){
-    const g = progetti.filter(p => p.stato === stato);
+    const g = progetti.filter(p => p.stato === stato && (!trovati || trovati.has(p.id)));
     if (!g.length) continue;
     c.append(el("h2", { className: stato }, nome, el("span", { textContent: g.length, title: g.length === 1 ? "1 progetto" : g.length + " progetti" })));
     for (const p of g){
       const n = conteggi.get(p.id) || 0;
       const b = el("button", { className: "prog", title: n === 1 ? "1 prompt da eseguire" : n + " prompt da eseguire" },
-        el("span", { textContent: p.nome }), el("span", { textContent: n || "" }));
+        el("span", {}, p.nome, ...(trovati?.get(p.id) ? [el("small", { textContent: `Trovato in ${trovati.get(p.id)} prompt` })] : [])), el("span", { textContent: n || "" }));
       b.setAttribute("aria-current", p.id === scelto);
       b.onclick = () => scegli(p.id);
       c.append(b);
     }
   }
-  if (!progetti.length) c.append(el("p", { className: "nota", textContent: "Nessun progetto." }));
+  if (!progetti.length && !trovati) c.append(el("p", { className: "nota", textContent: "Nessun progetto." }));
 }
 const visibili = () => $("mostra").checked ? voci : voci.filter(v => !v.eseguita);
 function disegnaDettaglio(attesa = false){
@@ -545,6 +626,7 @@ async function segna(v, valore){
     const r = ok(await sb.from("progetto_voci").update({ eseguita: valore }).eq("id", v.id).select());
     if (!r.length) throw new Error(SPARITO);
     Object.assign(v, { eseguita_il: r[0].eseguita_il });
+    toccato(v.progetto_id);
   } catch (e) {
     v.eseguita = !valore; ridisegna(); cambiaConteggio(v.progetto_id, valore ? 1 : -1);
     avvisa("Non salvato: " + spiega(e), true);
@@ -563,6 +645,7 @@ async function salvaTesto(v, scritto, bottone){
     const r = ok(await sb.from("progetto_voci").update({ testo }).eq("id", v.id).select("id"));
     if (!r.length) throw new Error(SPARITO);
     v.testo = testo; inModifica = null; disegnaDettaglio(); avvisa("Prompt salvato");
+    ricordaTesto(v); toccato(v.progetto_id);
   } catch (e) { avvisa("Non salvato: " + spiega(e), true) }
   finally { bottone.disabled = false }
 }
@@ -576,6 +659,7 @@ async function elimina(v){
     if (voci.includes(v)) voci.splice(voci.indexOf(v), 1);
     ridisegna();
     if (!v.eseguita) cambiaConteggio(v.progetto_id, -1);
+    testi?.delete(v.id); toccato(v.progetto_id);
     avvisa("Prompt eliminato");
     if (file.length) await sb.storage.from("immagini").remove(file);
   } catch (e) { avvisa("Non eliminato: " + spiega(e), true) }
@@ -589,6 +673,7 @@ $("nuovo").onsubmit = async ev => {
     const ultimo = ok(await sb.from("progetto_voci").select("ordine").eq("progetto_id", id).order("ordine", { ascending: false }).limit(1));
     const r = ok(await sb.from("progetto_voci").insert({ progetto_id: id, testo, ordine: (ultimo[0]?.ordine ?? 0) + 1 }).select());
     cambiaConteggio(id, 1);
+    ricordaTesto(r[0]); toccato(id);
     if (bozze.get(id)?.trim() === testo) bozze.delete(id);
     if (id === scelto){
       if (campo.value.trim() === testo) campo.value = "";
@@ -612,7 +697,6 @@ function apriProgetto(p){
   $("npNome").value = p?.nome || ""; $("npDesc").value = p?.descrizione || "";
   d.showModal();
 }
-const ordinaProgetti = () => progetti.sort((a, b) => a.nome.localeCompare(b.nome, "it", { sensitivity: "base" }));
 const PERSO = "il progetto non esiste più (eliminato dal telefono?)";
 $("apriNuovo").onclick = () => apriProgetto(null);
 $("modificaProgetto").onclick = async () => {
@@ -637,10 +721,10 @@ $("dlgProgetto").firstElementChild.onsubmit = async ev => {
     const r = ok(await (p ? sb.from("progetti").update(valori).eq("id", p.id) : sb.from("progetti").insert(valori)).select());
     if (!r.length) throw new Error(PERSO);
     $("dlgProgetto").close();
-    if (p) Object.assign(p, valori); else progetti.push(r[0]);
-    ordinaProgetti(); disegnaElenco();
+    if (p) Object.assign(p, valori); else { progetti.push(r[0]); svuotaRicerca() }   // il nuovo deve vedersi
+    toccato(r[0].id);
     if (p){ ridisegna(); avvisa("Progetto salvato") }
-    else { await scegli(r[0].id); $("testoNuovo").focus() }
+    else { await scegli(r[0].id); mostraScelto(); $("testoNuovo").focus() }
   } catch (e) { errore(f, (p ? "Progetto non salvato: " : "Progetto non creato: ") + spiega(e) + ".") }
   b.disabled = false;
 };
@@ -650,7 +734,7 @@ $("stato").onchange = async () => {
   try {
     const r = ok(await sb.from("progetti").update({ stato }).eq("id", p.id).select("id"));
     if (!r.length) throw new Error(PERSO);
-    avvisa("Stato salvato: " + STATI[stato]);
+    toccato(p.id); avvisa("Stato salvato: " + STATI[stato]);
   } catch (e) {
     p.stato = prima; disegnaElenco(); ridisegna();
     avvisa("Stato non salvato: " + spiega(e), true);

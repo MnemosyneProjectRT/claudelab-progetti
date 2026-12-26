@@ -102,6 +102,8 @@ input[type=checkbox]{width:18px;height:18px;margin:0;accent-color:var(--verde);c
 #app.solo #nuovo textarea:focus,#app.solo #nuovo textarea:not(:placeholder-shown){height:88px}
 #voci{list-style:none;margin:0;padding:0}
 .voce{position:relative;display:grid;grid-template-columns:28px 26px minmax(0,1fr) 32px;border:1px solid var(--linea);border-radius:8px;padding:12px 14px;margin-bottom:10px;background:var(--bianco)}
+/* Punto 77: prompt preimpostati, grigi finché non sono eseguiti */
+.voce.preimpostata:not(.fatta){background:#e9ecf1;border-color:#ccd3dd}
 .voce.fatta{background:var(--verde-tenue);border-color:#c5e0cf}
 .voce>input{margin-top:3px}
 .num{color:var(--grigio);font-weight:600;font-variant-numeric:tabular-nums}
@@ -126,6 +128,10 @@ dialog{border:1px solid var(--linea);border-radius:8px;padding:24px;width:min(52
 dialog::backdrop{background:#1c243066}
 dialog h2{font-size:20px}
 dialog p{margin-top:8px;overflow-wrap:anywhere}
+.scelta{display:flex;gap:10px;align-items:flex-start;margin-top:16px;cursor:pointer}
+.scelta[hidden]{display:none}
+.scelta input{flex:none;margin-top:2px}
+.scelta small{display:block;color:var(--grigio);font-size:13px}
 .piede{display:flex;justify-content:flex-end;gap:8px;margin-top:20px}
 #avviso{position:fixed;left:50%;bottom:130px;transform:translateX(-50%);background:var(--testo);color:#fff;border-radius:6px;padding:9px 16px;max-width:min(560px,90vw);z-index:5}
 #avviso.male{background:var(--rosso)}
@@ -213,6 +219,7 @@ dialog p{margin-top:8px;overflow-wrap:anywhere}
   <h2></h2>
   <label class="campo">Nome<input id="npNome" type="text" required></label>
   <label class="campo">Descrizione (facoltativa)<textarea id="npDesc" rows="7"></textarea></label>
+  <label class="scelta" id="npRigaPre" hidden><input type="checkbox" id="npPre"><span>Aggiungi i prompt preimpostati<small id="npQuanti"></small></span></label>
   <p class="errore" role="alert" hidden></p>
   <div class="piede"><button type="button" class="btn" data-chiudi>Annulla</button><button class="btn pieno"></button></div>
 </form></dialog>
@@ -519,7 +526,7 @@ function rigaVoce(v){
   spunta.setAttribute("aria-label", `Prompt ${n} eseguito`);
   spunta.onchange = () => segna(v, spunta.checked);
   const corpo = el("div");
-  const riga = el("li", { className: "voce" + (v.eseguita ? " fatta" : "") }, spunta, el("span", { className: "num", textContent: n }), corpo);
+  const riga = el("li", { className: "voce" + (v.eseguita ? " fatta" : "") + (v.preimpostato ? " preimpostata" : "") }, spunta, el("span", { className: "num", textContent: n }), corpo);
   riga.dataset.id = v.id;
   if (inModifica === v.id){
     const campo = el("textarea", { value: v.testo, rows: Math.min(18, Math.max(4, v.testo.split("\n").length + 1)) });
@@ -703,6 +710,26 @@ $("testoNuovo").onkeydown = e => { if (e.ctrlKey && e.key === "Enter"){ e.preven
 
 /* Stessa finestra per creare e per modificare: inCorso = progetto da modificare, null = nuovo */
 let inCorso = null;
+/* Punto 77: prompt preimpostati (l'elenco si gestisce dall'app). Una volta sola per progetto: poi la scelta sparisce.
+   Accesa per un progetto nuovo, spenta per uno esistente. */
+let attesaPre = null;
+async function mostraPreimpostati(p){
+  $("npPre").checked = !p;
+  $("npRigaPre").hidden = true;
+  if (p?.preimpostati_inseriti) return;
+  const r = await sb.from("prompt_preimpostati").select("id", { count: "exact", head: true });
+  if (inCorso !== p || !r.error && !r.count) return;
+  $("npQuanti").textContent = (r.error ? "In testa all'elenco" : `${r.count} in testa all'elenco`) + ", su sfondo grigio. Si può fare una volta sola.";
+  $("npRigaPre").hidden = false;
+}
+const inserisciPreimpostati = async id => ok(await sb.rpc("inserisci_prompt_preimpostati", { p_progetto: id }));
+/* Rilegge i prompt senza perdere un testo in corso di modifica */
+async function rileggiVoci(){
+  const scritto = $("voci").querySelector(".modifica textarea")?.value;
+  await caricaVoci();
+  const campo = $("voci").querySelector(".modifica textarea");
+  if (campo && scritto != null) campo.value = scritto;
+}
 function apriProgetto(p){
   inCorso = p;
   const d = $("dlgProgetto");
@@ -710,6 +737,7 @@ function apriProgetto(p){
   d.querySelector("h2").textContent = p ? "Modifica progetto" : "Nuovo progetto";
   d.querySelector(".pieno").textContent = p ? "Salva" : "Crea progetto";
   $("npNome").value = p?.nome || ""; $("npDesc").value = p?.descrizione || "";
+  attesaPre = mostraPreimpostati(p);
   d.showModal();
 }
 const PERSO = "il progetto non esiste più (eliminato dal telefono?)";
@@ -733,8 +761,24 @@ $("dlgProgetto").firstElementChild.onsubmit = async ev => {
   if (!valori.nome) return errore(f, "Scrivi il nome del progetto.");
   b.disabled = true; errore(f);
   try {
+    await attesaPre;
+    const conPre = !$("npRigaPre").hidden && $("npPre").checked;
+    let aggiunti = 0;
+    if (p && conPre){   // prima questi: se il salvataggio poi fallisce si può ripetere, non entrano due volte
+      aggiunti = await inserisciPreimpostati(p.id);
+      p.preimpostati_inseriti = true;
+      $("npRigaPre").hidden = true;
+      if (aggiunti){ cambiaConteggio(p.id, aggiunti); if (p.id === scelto) await rileggiVoci() }
+    }
     const r = ok(await (p ? sb.from("progetti").update(valori).eq("id", p.id) : sb.from("progetti").insert(valori)).select());
     if (!r.length) throw new Error(PERSO);
+    if (!p && conPre){
+      try { aggiunti = await inserisciPreimpostati(r[0].id) }
+      catch (e) { await sb.from("progetti").delete().eq("id", r[0].id); throw e }   // niente progetti a metà
+      r[0].preimpostati_inseriti = aggiunti > 0;
+      if (aggiunti) conteggi.set(r[0].id, aggiunti);
+    }
+    if (aggiunti && testi) caricaTesti();
     $("dlgProgetto").close();
     if (p) Object.assign(p, valori); else { progetti.push(r[0]); svuotaRicerca() }   // il nuovo deve vedersi
     toccato(r[0].id);

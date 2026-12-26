@@ -80,6 +80,8 @@ main{min-width:0;min-height:0;display:flex;flex-direction:column}
 .vuoto{color:var(--grigio);padding:40px 0;text-align:center}
 #titolo{font-size:26px;line-height:1.25;overflow-wrap:anywhere}
 #descrizione{margin-top:6px;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--grigio)}
+#descrizione.chiusa{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:5;overflow:hidden}
+#descEspandi{margin:2px 0 0 -6px}
 #collegamenti{display:flex;flex-wrap:wrap;gap:4px 18px;margin-top:8px}
 #collegamenti a{color:var(--blu);font-weight:600;font-size:14px}
 #testata{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin-bottom:10px;font-size:14px;color:var(--grigio)}
@@ -92,7 +94,7 @@ main{min-width:0;min-height:0;display:flex;flex-direction:column}
 input[type=checkbox]{width:18px;height:18px;margin:0;accent-color:var(--verde);cursor:pointer}
 /* Vista "Solo prompt": restano l'elenco, la riga dei comandi e il campo per aggiungere */
 #app.solo{grid-template:1fr/minmax(0,1fr)}
-#app.solo>header,#app.solo>nav,#app.solo :is(#testata,#titolo,#descrizione,#collegamenti),#app.solo #nuovo .nota{display:none}
+#app.solo>header,#app.solo>nav,#app.solo :is(#testata,#titolo,#descrizione,#descEspandi,#collegamenti),#app.solo #nuovo .nota{display:none}
 #app.solo #scorri{padding-top:0}
 #app.solo .barra{position:sticky;top:0;z-index:2;margin:0 0 12px;padding:10px 0;border-top:0;border-bottom:1px solid var(--linea);background:var(--bianco)}
 #app.solo #nuovo{padding-top:8px;padding-bottom:8px}
@@ -188,6 +190,7 @@ dialog p{margin-top:8px;overflow-wrap:anywhere}
         <div id="testata"><label>Stato <select id="stato"><option value="in_progress">In corso</option><option value="on_hold">In attesa</option><option value="not_started">Non iniziato</option><option value="completed">Completato</option><option value="abandoned">Abbandonato</option></select></label><button class="link" id="modificaProgetto">Modifica nome e descrizione</button></div>
         <h1 id="titolo"></h1>
         <p id="descrizione"></p>
+        <button class="link" id="descEspandi" aria-controls="descrizione" hidden></button>
         <div id="collegamenti"></div>
         <div class="barra">
           <span class="conta" id="conta"></span>
@@ -378,7 +381,7 @@ async function scegli(id){
   if (id === scelto) return;
   if (inModifica != null && !await conferma("Lasciare la modifica?", "Le modifiche al prompt non sono state salvate.", "Lascia")) return;
   if (scelto != null) bozze.set(scelto, $("testoNuovo").value);
-  inModifica = null; aperte.clear(); scelto = id; voci = []; foto = new Map(); giro++;
+  inModifica = null; descAperta = false; aperte.clear(); scelto = id; voci = []; foto = new Map(); giro++;
   $("testoNuovo").value = bozze.get(id) || "";
   memoria.scrivi("progetto", id);
   disegnaElenco(); disegnaDettaglio(true);
@@ -473,6 +476,17 @@ function disegnaElenco(){
   }
   if (!progetti.length && !trovati) c.append(el("p", { className: "nota", textContent: "Nessun progetto." }));
 }
+/* Descrizione compatta (5 righe, come nell'app) a ogni apertura del progetto; il comando c'è solo se è più lunga */
+let descAperta = false;
+function disegnaDescrizione(){
+  const d = $("descrizione"), b = $("descEspandi");
+  d.classList.toggle("chiusa", !descAperta);
+  b.textContent = descAperta ? "Mostra meno ▴" : "Mostra tutto ▾";
+  b.setAttribute("aria-expanded", descAperta);
+  b.hidden = !descAperta && d.scrollHeight <= d.clientHeight + 2;
+}
+$("descEspandi").onclick = () => { descAperta = !descAperta; disegnaDescrizione() };
+new ResizeObserver(disegnaDescrizione).observe($("descrizione"));   // cambia la larghezza, cambiano le righe
 const visibili = () => $("mostra").checked ? voci : voci.filter(v => !v.eseguita);
 function disegnaDettaglio(attesa = false){
   const p = progetti.find(x => x.id === scelto);
@@ -484,7 +498,8 @@ function disegnaDettaglio(attesa = false){
   if (!p) return;
   $("stato").value = $("stato").className = p.stato;
   $("titolo").textContent = p.nome;
-  $("descrizione").textContent = p.descrizione || "";
+  $("descrizione").textContent = (p.descrizione || "").trim();
+  disegnaDescrizione();
   const link = [[p.link_claude, "Apri in Claude"], [p.link_analisi, "Analisi completa"], [p.link_guida, "Guida rapida"]]
     .filter(([u]) => /^https:\/\//i.test(u || ""));
   $("collegamenti").replaceChildren(...link.map(([href, t]) => el("a", { href, textContent: t, target: "_blank", rel: "noopener noreferrer" })));

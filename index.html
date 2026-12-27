@@ -104,6 +104,8 @@ input[type=checkbox]{width:18px;height:18px;margin:0;accent-color:var(--verde);c
 .voce{position:relative;display:grid;grid-template-columns:28px 26px minmax(0,1fr) 32px;border:1px solid var(--linea);border-radius:8px;padding:12px 14px;margin-bottom:10px;background:var(--bianco)}
 /* Punto 77: prompt preimpostati, grigi finché non sono eseguiti */
 .voce.preimpostata:not(.fatta){background:#e9ecf1;border-color:#ccd3dd}
+.momento{float:right;margin-left:10px;padding:1px 9px;border-radius:9px;font-size:12px;font-weight:600;background:#c9dcee;color:var(--blu-scuro)}
+.momento.completed{background:#cfe6d7;color:#14502d}
 .voce.fatta{background:var(--verde-tenue);border-color:#c5e0cf}
 .voce>input{margin-top:3px}
 .num{color:var(--grigio);font-weight:600;font-variant-numeric:tabular-nums}
@@ -555,6 +557,8 @@ function rigaVoce(v){
   const chiuso = !aperte.has(v.id);
   const testo = el("div", { className: "testo" + (chiuso ? " chiuso" : ""), textContent: v.testo });
   const az = (t, f, cl = "") => { const b = el("button", { className: "link " + cl, textContent: t }); b.onclick = f; return b };
+  if (v.preimpostato && v.momento && !v.eseguita)   // punto 77: quando va fatto il promemoria
+    corpo.append(el("span", { className: "momento " + v.momento, textContent: STATI[v.momento] }));
   corpo.append(testo);
   const immagini = (foto.get(v.id) || []).filter(f => f.url);
   if (immagini.length) corpo.append(el("div", { className: "foto" }, ...immagini.map((f, i) =>
